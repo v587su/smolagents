@@ -1,0 +1,4 @@
+smolagents>=1.24.0
+litellm>=1.50
+tiktoken>=0.7
+matplotlib>=3.8
