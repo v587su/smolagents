@@ -17,8 +17,12 @@ from minisweagent.models.utils.actions_text import format_observation_messages, 
 
 TRANSCRIPT_HEADER = (
     "You are continuing an interactive session. The transcript so far is below. "
-    "Write ONLY the next assistant reply (do not repeat the transcript, do not "
-    "write a '### Assistant:' header).\n\n"
+    "Write ONLY the next assistant reply: a THOUGHT section and exactly ONE bash "
+    "code block, then STOP immediately after the closing triple backticks. "
+    "Do not repeat the transcript, do not write role headers like '### User:' or "
+    "'### Assistant:', and NEVER invent or simulate the user's next message or "
+    "command outputs — the real command output will be provided to you in the "
+    "next turn.\n\n"
 )
 
 
@@ -77,8 +81,11 @@ class ClaudeCliModel:
         last_err = None
         for attempt in range(self.config.max_retries):
             try:
+                import os
+
                 proc = subprocess.run(
-                    cmd, capture_output=True, text=True, timeout=self.config.call_timeout_seconds
+                    cmd, capture_output=True, text=True, timeout=self.config.call_timeout_seconds,
+                    env=os.environ | {"CLAUDE_CODE_MAX_OUTPUT_TOKENS": "8000"},
                 )
                 if proc.returncode == 0 and proc.stdout.strip():
                     data = json.loads(proc.stdout)
@@ -97,6 +104,12 @@ class ClaudeCliModel:
         system, prompt = self._build_prompt(messages)
         data = self._call_cli(system, prompt)
         content = data.get("result", "")
+        # Defensive: if the model hallucinated a continuation of the dialogue,
+        # keep only its own first reply.
+        for stop in ("\n### User:", "\n### Assistant:", "\n### System:"):
+            idx = content.find(stop)
+            if idx != -1:
+                content = content[:idx]
         cost = float(data.get("total_cost_usd") or 0.0)
         self.n_calls += 1
         self.cost += cost

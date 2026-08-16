@@ -33,7 +33,13 @@ TASKS = WORKSPACE / "tasks"
 RESULTS = HERE / "results"
 INSTANCES_FILE = HERE / "data" / "selected_instances.json"
 
-MODEL_NAME = "claude-haiku-4-5-20251001"
+import os
+
+MODEL_BACKEND = os.environ.get("SFR_MODEL_BACKEND", "openrouter")  # "openrouter" | "claude-cli"
+MODEL_NAME = os.environ.get(
+    "SFR_MODEL_NAME",
+    "deepseek/deepseek-v4-flash" if MODEL_BACKEND == "openrouter" else "claude-haiku-4-5-20251001",
+)
 STEP_LIMIT = 40
 COST_LIMIT = 3.0
 CMD_TIMEOUT = 60
@@ -143,7 +149,6 @@ def extract_patch(inst, condition: str, task_dir: Path) -> dict:
 def run_one(inst, condition: str, force=False) -> dict:
     from minisweagent.agents.default import DefaultAgent
     from minisweagent.environments.local import LocalEnvironment
-    from claude_cli_model import ClaudeCliModel
 
     iid = inst["instance_id"]
     traj_path = RESULTS / "trajectories" / f"{iid}.{condition}.traj.json"
@@ -157,11 +162,22 @@ def run_one(inst, condition: str, force=False) -> dict:
     sh(["git", "checkout", "-q", "--", "."], cwd=task_dir)
     sh(["git", "clean", "-qfd"], cwd=task_dir)
 
-    model = ClaudeCliModel(
-        model_name=MODEL_NAME,
-        observation_template=templates.OBSERVATION_TEMPLATE,
-        format_error_template=templates.FORMAT_ERROR_TEMPLATE,
-    )
+    if MODEL_BACKEND == "openrouter":
+        from openrouter_model import OpenRouterModel
+
+        model = OpenRouterModel(
+            model_name=MODEL_NAME,
+            observation_template=templates.OBSERVATION_TEMPLATE,
+            format_error_template=templates.FORMAT_ERROR_TEMPLATE,
+        )
+    else:
+        from claude_cli_model import ClaudeCliModel
+
+        model = ClaudeCliModel(
+            model_name=MODEL_NAME,
+            observation_template=templates.OBSERVATION_TEMPLATE,
+            format_error_template=templates.FORMAT_ERROR_TEMPLATE,
+        )
     env = LocalEnvironment(
         cwd=str(task_dir),
         timeout=CMD_TIMEOUT,
